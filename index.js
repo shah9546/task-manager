@@ -1,6 +1,5 @@
 const dns = require('dns');
 dns.setServers(['8.8.8.8', '1.1.1.1']);
-// Load the secrets from .env first
 require('dotenv').config();
 
 const express = require('express');
@@ -13,48 +12,67 @@ const User = require('./models/User');
 const app = express();
 app.use(express.json());
 
+// Guard: only lets a request through if it carries a valid login ticket
+function requireAuth(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (!token) return res.status(401).json({ error: 'Please log in' });
+  try {
+    const data = jwt.verify(token, process.env.JWT_SECRET);
+    req.userId = data.id; // remember who is asking
+    next();               // let the request continue
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired token' });
+  }
+}
+
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'Task Manager API is running' });
 });
 
-// Get all tasks
-app.get('/api/tasks', async (req, res) => {
-  const tasks = await Task.find().sort({ createdAt: -1 });
+// Get MY tasks
+app.get('/api/tasks', requireAuth, async (req, res) => {
+  const tasks = await Task.find({ user: req.userId }).sort({ createdAt: -1 });
   res.json(tasks);
 });
 
-// Create a new task
-app.post('/api/tasks', async (req, res) => {
+// Create a task for ME
+app.post('/api/tasks', requireAuth, async (req, res) => {
   try {
-    const task = await Task.create({ title: req.body.title });
+    const task = await Task.create({ title: req.body.title, user: req.userId });
     res.status(201).json(task);
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
 });
 
-// Update a task (for example, mark it done)
-app.put('/api/tasks/:id', async (req, res) => {
-  const task = await Task.findByIdAndUpdate(req.params.id, req.body, { new: true });
+// Update one of MY tasks
+app.put('/api/tasks/:id', requireAuth, async (req, res) => {
+  const { title, completed } = req.body;
+  const task = await Task.findOneAndUpdate(
+    { _id: req.params.id, user: req.userId },
+    { title, completed },
+    { new: true, runValidators: true }
+  );
   if (!task) return res.status(404).json({ error: 'Task not found' });
   res.json(task);
 });
 
-// Delete a task
-app.delete('/api/tasks/:id', async (req, res) => {
-  const task = await Task.findByIdAndDelete(req.params.id);
+// Delete one of MY tasks
+app.delete('/api/tasks/:id', requireAuth, async (req, res) => {
+  const task = await Task.findOneAndDelete({ _id: req.params.id, user: req.userId });
   if (!task) return res.status(404).json({ error: 'Task not found' });
   res.json({ message: 'Task deleted' });
 });
 
-// Sign up a new user
+// Sign up
 app.post('/api/auth/register', async (req, res) => {
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password) {
       return res.status(400).json({ error: 'Name, email and password are required' });
     }
-    const hashed = await bcrypt.hash(password, 10); // scramble the password
+    const hashed = await bcrypt.hash(password, 10);
     const user = await User.create({ name, email, password: hashed });
     const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
     res.status(201).json({ token, user: { id: user._id, name: user.name, email: user.email } });
@@ -64,28 +82,23 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
-// Log in an existing user
+// Log in
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
   const user = await User.findOne({ email: (email || '').toLowerCase() });
-  // Same message for both cases, so strangers can't guess which emails exist
   if (!user || !(await bcrypt.compare(password || '', user.password))) {
     return res.status(401).json({ error: 'Wrong email or password' });
   }
   const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
   res.json({ token, user: { id: user._id, name: user.name, email: user.email } });
 });
+
 const PORT = process.env.PORT || 5000;
 
-// Connect to the database, and only then start the server
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => {
     console.log('Connected to MongoDB');
-    app.listen(PORT, () => {
-      console.log(`Server running at http://localhost:${PORT}`);
-    });
+    app.listen(PORT, () => console.log(`Server running at http://localhost:${PORT}`));
   })
-  .catch((err) => {
-    console.error('Could not connect to MongoDB:', err.message);
-  });
+  .catch((err) => console.error('Could not connect to MongoDB:', err.message));
