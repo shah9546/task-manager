@@ -5,12 +5,28 @@ require('dotenv').config();
 
 const express = require('express');
 const mongoose = require('mongoose');
+const Task = require('./models/Task');
 
 const app = express();
 app.use(express.json());
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'Task Manager API is running' });
+});
+// Get all tasks
+app.get('/api/tasks', async (req, res) => {
+  const tasks = await Task.find().sort({ createdAt: -1 });
+  res.json(tasks);
+});
+
+// Create a new task
+app.post('/api/tasks', async (req, res) => {
+  try {
+    const task = await Task.create({ title: req.body.title });
+    res.status(201).json(task);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 const PORT = process.env.PORT || 5000;
