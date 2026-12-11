@@ -1,19 +1,29 @@
-// Bring in Express, the library that makes building a server easy
+const dns = require('dns');
+dns.setServers(['8.8.8.8', '1.1.1.1']);
+// Load the secrets from .env first
+require('dotenv').config();
+
 const express = require('express');
+const mongoose = require('mongoose');
 
-// Create the app (this is our server)
 const app = express();
-
-// Let the server read JSON sent to it
 app.use(express.json());
 
-// When someone visits /api/health, reply with a small message
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'Task Manager API is running' });
 });
 
-// Start listening on port 5000
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`Server running at http://localhost:${PORT}`);
-});
+
+// Connect to the database, and only then start the server
+mongoose
+  .connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log('Connected to MongoDB');
+    app.listen(PORT, () => {
+      console.log(`Server running at http://localhost:${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error('Could not connect to MongoDB:', err.message);
+  });
