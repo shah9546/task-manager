@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 
 function App() {
+  const [mode, setMode] = useState('login') // 'login' or 'register'
+  const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [token, setToken] = useState(localStorage.getItem('token')) // remember login after refresh
@@ -24,13 +26,16 @@ function App() {
     if (token) api('/api/tasks').then((data) => data && setTasks(data))
   }, [token])
 
-  async function handleLogin(e) {
+  // Handles both log in and sign up, depending on "mode"
+  async function handleAuth(e) {
     e.preventDefault()
     setError('')
-    const res = await fetch('/api/auth/login', {
+    const url = mode === 'login' ? '/api/auth/login' : '/api/auth/register'
+    const body = mode === 'login' ? { email, password } : { name, email, password }
+    const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(body),
     })
     const data = await res.json()
     if (!res.ok) return setError(data.error)
@@ -65,12 +70,21 @@ function App() {
   // Not logged in: show the login form
   if (!token) {
     return (
-      <form onSubmit={handleLogin}>
-        <h1>Log in</h1>
+      <form onSubmit={handleAuth}>
+        <h1>{mode === 'login' ? 'Log in' : 'Sign up'}</h1>
+        {mode === 'register' && (
+          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        )}
         <input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        <button type="submit">Log in</button>
+        <button type="submit">{mode === 'login' ? 'Log in' : 'Sign up'}</button>
         {error && <p style={{ color: 'red' }}>{error}</p>}
+        <p>
+          {mode === 'login' ? 'No account yet? ' : 'Already have an account? '}
+          <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
+            {mode === 'login' ? 'Sign up' : 'Log in'}
+          </button>
+        </p>
       </form>
     )
   }
